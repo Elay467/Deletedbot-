@@ -1,13 +1,14 @@
+
 import asyncio
 import os
-import json
 
 import asyncpg
 from aiohttp import web
 from aiogram import Bot, Dispatcher
 from aiogram.types import Message, BusinessMessagesDeleted
 
-bot = Bot(os.environ["BOT_TOKEN"])
+
+bot = Bot(token=os.environ["BOT_TOKEN"])
 dp = Dispatcher()
 
 pool = None
@@ -38,7 +39,8 @@ async def on_msg(m: Message):
 
     async with pool.acquire() as conn:
         await conn.execute("""
-            INSERT INTO messages (chat_id, message_id, message_data)
+            INSERT INTO messages
+                (chat_id, message_id, message_data)
             VALUES ($1, $2, $3::jsonb)
             ON CONFLICT (chat_id, message_id)
             DO UPDATE SET message_data = EXCLUDED.message_data
@@ -50,22 +52,27 @@ async def on_del(d: BusinessMessagesDeleted):
     conn_info = await bot.get_business_connection(
         d.business_connection_id
     )
+
     owner = conn_info.user_chat_id
 
     async with pool.acquire() as conn:
         for mid in d.message_ids:
+
             row = await conn.fetchrow("""
-                DELETE FROM messages
+                SELECT message_data
+                FROM messages
                 WHERE chat_id = $1 AND message_id = $2
-                RETURNING message_data
             """, d.chat.id, mid)
 
             if not row:
                 continue
 
-            m = Message.model_validate_json(
-                json.dumps(row["message_data"])
-            )
+            raw = row["message_data"]
+
+            if isinstance(raw, str):
+                m = Message.model_validate_json(raw)
+            else:
+                m = Message.model_validate(raw)
 
             username = (
                 f"@{d.chat.username}"
@@ -90,9 +97,14 @@ async def on_del(d: BusinessMessagesDeleted):
                     caption=m.caption
                 )
 
+            await conn.execute("""
+                DELETE FROM messages
+                WHERE chat_id = $1 AND message_id = $2
+            """, d.chat.id, mid)
+
 
 async def health(request):
-    return web.Response(text="ok")
+    return web.Response(text="Bot is running")
 
 
 async def main():
@@ -110,7 +122,13 @@ async def main():
         int(os.environ.get("PORT", 10000))
     ).start()
 
-    await dp.start_polling(bot)
+    try:
+        await dp.start_polling(bot)
+    finally:
+        await pool.close()
+        await bot.session.close()
+        await runner.cleanup()
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())
