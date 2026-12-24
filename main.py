@@ -1,6 +1,5 @@
 import asyncio
 import os
-import json
 import logging
 
 import asyncpg
@@ -40,29 +39,27 @@ async def init_db():
 @dp.business_message()
 async def on_msg(m: Message):
 
-    # Диагностика ответов на сообщения
+    # Диагностика фотографии в ответе
     if m.reply_to_message:
         r = m.reply_to_message
 
-        media_fields = [
-            field for field in (
-                "photo",
-                "video",
-                "document",
-                "animation",
-                "voice",
-                "video_note"
-            )
-            if getattr(r, field, None) is not None
-        ]
-
-        logger.info("===== REPLY DEBUG =====")
+        logger.info("===== PHOTO DEBUG =====")
         logger.info("Reply ID: %s", r.message_id)
-        logger.info(
-            "Reply fields: %s",
-            list(r.model_dump(exclude_none=True).keys())
-        )
-        logger.info("Media: %s", media_fields)
+        logger.info("Protected content: %s", r.has_protected_content)
+
+        if r.photo:
+            for i, photo in enumerate(r.photo):
+                logger.info(
+                    "Photo %s: file_id=%s, width=%s, height=%s, file_size=%s",
+                    i,
+                    photo.file_id,
+                    photo.width,
+                    photo.height,
+                    photo.file_size
+                )
+        else:
+            logger.info("No photo data")
+
         logger.info("=======================")
 
     else:
