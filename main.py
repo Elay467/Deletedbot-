@@ -1,4 +1,3 @@
-```python
 import asyncio, os
 
 from aiohttp import web
