@@ -19,7 +19,15 @@ async def on_del(d: BusinessMessagesDeleted):
         m = store.pop((d.chat.id, mid), None)
         if not m:
             continue
-        await bot.send_message(owner, "Удалено в чате с " + d.chat.full_name)
+        username = f"@{d.chat.username}" if d.chat.username else str(d.chat.id)
+
+await bot.send_message(
+    owner,
+    f"🗑 Удалено сообщение\n"
+    f"Чат: {d.chat.full_name}\n"
+    f"Username/ID: {username}\n\n"
+    f"Сообщение:\n{m.text or m.caption or '[Медиафайл]'}"
+)
         if m.photo:
             await bot.send_photo(owner, m.photo[-1].file_id, caption=m.caption)
         elif m.text:
