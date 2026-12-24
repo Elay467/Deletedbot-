@@ -1,12 +1,16 @@
-
 import asyncio
 import os
+import json
+import logging
 
 import asyncpg
 from aiohttp import web
 from aiogram import Bot, Dispatcher
 from aiogram.types import Message, BusinessMessagesDeleted
 
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 bot = Bot(token=os.environ["BOT_TOKEN"])
 dp = Dispatcher()
@@ -35,6 +39,36 @@ async def init_db():
 
 @dp.business_message()
 async def on_msg(m: Message):
+
+    # Диагностика ответов на сообщения
+    if m.reply_to_message:
+        r = m.reply_to_message
+
+        media_fields = [
+            field for field in (
+                "photo",
+                "video",
+                "document",
+                "animation",
+                "voice",
+                "video_note"
+            )
+            if getattr(r, field, None) is not None
+        ]
+
+        logger.info("===== REPLY DEBUG =====")
+        logger.info("Reply ID: %s", r.message_id)
+        logger.info(
+            "Reply fields: %s",
+            list(r.model_dump(exclude_none=True).keys())
+        )
+        logger.info("Media: %s", media_fields)
+        logger.info("=======================")
+
+    else:
+        logger.info("NEW MESSAGE WITHOUT REPLY")
+
+    # Сохранение обычного сообщения
     data = m.model_dump_json()
 
     async with pool.acquire() as conn:
@@ -49,6 +83,7 @@ async def on_msg(m: Message):
 
 @dp.deleted_business_messages()
 async def on_del(d: BusinessMessagesDeleted):
+
     conn_info = await bot.get_business_connection(
         d.business_connection_id
     )
@@ -125,7 +160,9 @@ async def main():
     try:
         await dp.start_polling(bot)
     finally:
-        await pool.close()
+        if pool:
+            await pool.close()
+
         await bot.session.close()
         await runner.cleanup()
 
