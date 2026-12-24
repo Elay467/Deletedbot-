@@ -1,4 +1,5 @@
 import asyncio, os
+from aiohttp import web
 from aiogram import Bot, Dispatcher
 from aiogram.types import Message, BusinessMessagesDeleted
 
@@ -24,7 +25,15 @@ async def on_del(d: BusinessMessagesDeleted):
         elif m.text:
             await bot.send_message(owner, m.text)
 
+async def health(request):
+    return web.Response(text="ok")
+
 async def main():
+    app = web.Application()
+    app.router.add_get("/", health)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    await web.TCPSite(runner, "0.0.0.0", int(os.environ.get("PORT", 10000))).start()
     await dp.start_polling(bot)
 
 asyncio.run(main())
