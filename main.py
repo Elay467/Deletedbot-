@@ -343,23 +343,29 @@ async def on_open_chat(c: CallbackQuery):
         """, chat_id, allowed_ids)
 
     import json
+    import html as html_lib
+
     lines = []
     for row in reversed(msg_rows):
         raw = row["message_data"]
         data = json.loads(raw) if isinstance(raw, str) else raw
 
         from_user = data.get("from") or {}
-        sender = from_user.get("first_name") or from_user.get("username") or "?"
-        content = data.get("text") or data.get("caption") or "[медиа]"
-        lines.append(f"{sender}: {content}")
+        sender = html_lib.escape(from_user.get("first_name") or from_user.get("username") or "?")
+        content = html_lib.escape(data.get("text") or data.get("caption") or "[медиа]")
+
+        if data.get("is_deleted"):
+            lines.append(f"<s>{sender}: {content}</s> ❌ <i>(удалено)</i>")
+        else:
+            lines.append(f"{sender}: {content}")
 
     text = "\n".join(lines) or "Сообщений нет."
 
     # Telegram ограничивает сообщение 4096 символами
-    if len(text) > 4000:
-        text = text[-4000:]
+    if len(text) > 3900:
+        text = text[-3900:]
 
-    await c.message.answer(text)
+    await c.message.answer(text, parse_mode="HTML")
     await c.answer()
 
 
