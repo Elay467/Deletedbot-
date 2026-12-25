@@ -65,13 +65,21 @@ async def init_db():
         """)
 
         # Связь business_connection_id -> владелец бизнес-аккаунта (его личный чат с ботом)
+        # connection_user_id — telegram id самого подключённого бизнес-аккаунта,
+        # нужен, чтобы отличать его собственные сообщения от сообщений собеседника
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS business_connections (
                 connection_id TEXT PRIMARY KEY,
                 user_chat_id BIGINT NOT NULL,
+                connection_user_id BIGINT,
                 is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
             )
+        """)
+
+        await conn.execute("""
+            ALTER TABLE business_connections
+            ADD COLUMN IF NOT EXISTS connection_user_id BIGINT
         """)
 
         # Подписки: ключ — user_chat_id того, кто подключил бизнес-бота
@@ -103,7 +111,8 @@ async def has_access(user_chat_id: int) -> bool:
 async def get_connection_owner(connection_id: str):
     async with pool.acquire() as conn:
         return await conn.fetchrow(
-            "SELECT user_chat_id, is_enabled FROM business_connections WHERE connection_id = $1",
+            "SELECT user_chat_id, connection_user_id, is_enabled "
+            "FROM business_connections WHERE connection_id = $1",
             connection_id,
         )
 
@@ -312,13 +321,15 @@ async def on_successful_payment(m: Message):
 async def on_business_connection(bc: BusinessConnection):
     async with pool.acquire() as conn:
         await conn.execute("""
-            INSERT INTO business_connections (connection_id, user_chat_id, is_enabled, updated_at)
-            VALUES ($1, $2, $3, now())
+            INSERT INTO business_connections
+                (connection_id, user_chat_id, connection_user_id, is_enabled, updated_at)
+            VALUES ($1, $2, $3, $4, now())
             ON CONFLICT (connection_id) DO UPDATE SET
                 user_chat_id = EXCLUDED.user_chat_id,
+                connection_user_id = EXCLUDED.connection_user_id,
                 is_enabled = EXCLUDED.is_enabled,
                 updated_at = now()
-        """, bc.id, bc.user_chat_id, bc.is_enabled)
+        """, bc.id, bc.user_chat_id, bc.user.id, bc.is_enabled)
 
     if bc.is_enabled and bc.user_chat_id != OWNER_ID:
         if not await has_access(bc.user_chat_id):
@@ -345,6 +356,11 @@ async def on_msg(m: Message):
         return
 
     owner_chat_id = conn_row["user_chat_id"]
+
+    # Не сохраняем сообщения, которые владелец бизнес-аккаунта написал сам —
+    # интересуют только сообщения собеседника
+    if conn_row["connection_user_id"] and m.from_user and m.from_user.id == conn_row["connection_user_id"]:
+        return
 
     if not await has_access(owner_chat_id):
         if m.business_connection_id not in _notified_no_access:
